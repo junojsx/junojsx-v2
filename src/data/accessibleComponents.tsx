@@ -1470,6 +1470,140 @@ function LoadingSpinnerPreview() {
   );
 }
 
+// ─── Form Status Messages ────────────────────────────────────────────────────
+
+type FormStatus = { kind: "success" | "error"; text: string } | null;
+
+function FormStatusPreview() {
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; message?: string }>({});
+  const [status, setStatus] = useState<FormStatus>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const messageRef = useRef<HTMLTextAreaElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  // Empty the region first, then inject the text on the next tick. Screen readers
+  // only announce a *change*, so this makes an identical repeat message announce again.
+  function announce(next: FormStatus) {
+    clearTimeout(timer.current);
+    setStatus(null);
+    timer.current = setTimeout(() => setStatus(next), 100);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const errors: { email?: string; message?: string } = {};
+    if (!email.trim()) errors.email = "Email is required.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+      errors.email = "Enter a valid email address.";
+    if (message.trim().length < 10) errors.message = "Message must be at least 10 characters.";
+    setFieldErrors(errors);
+
+    const count = Object.keys(errors).length;
+    if (count > 0) {
+      announce({
+        kind: "error",
+        text: `Form not sent. ${count} ${count === 1 ? "field needs" : "fields need"} attention.`,
+      });
+      (errors.email ? emailRef : messageRef).current?.focus();
+      return;
+    }
+
+    setSubmitting(true);
+    await new Promise((r) => setTimeout(r, 600));
+    setSubmitting(false);
+    setEmail("");
+    setMessage("");
+    announce({ kind: "success", text: "Message sent. Thanks for reaching out!" });
+  }
+
+  const fieldClass = (hasError: boolean) =>
+    `rounded-lg border px-3 py-2 text-sm outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-[#5E4080] focus-visible:ring-offset-1 ${
+      hasError ? "border-red-600" : "border-[#5E4080]"
+    }`;
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      noValidate
+      aria-label="Form status demo"
+      className="flex flex-col justify-center gap-3 h-full p-6 w-full max-w-xs mx-auto"
+    >
+      <div className="flex flex-col gap-1">
+        <label htmlFor="fs-email" className="text-sm font-medium text-[#2C2C2C]">
+          Email
+        </label>
+        <input
+          ref={emailRef}
+          id="fs-email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          aria-invalid={!!fieldErrors.email}
+          aria-describedby={fieldErrors.email ? "fs-email-error" : undefined}
+          className={fieldClass(!!fieldErrors.email)}
+        />
+        {fieldErrors.email && (
+          <p id="fs-email-error" className="text-xs font-medium text-red-600">
+            {fieldErrors.email}
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="fs-message" className="text-sm font-medium text-[#2C2C2C]">
+          Message
+        </label>
+        <textarea
+          ref={messageRef}
+          id="fs-message"
+          rows={3}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          aria-invalid={!!fieldErrors.message}
+          aria-describedby={fieldErrors.message ? "fs-message-error" : undefined}
+          className={`${fieldClass(!!fieldErrors.message)} resize-none`}
+        />
+        {fieldErrors.message && (
+          <p id="fs-message-error" className="text-xs font-medium text-red-600">
+            {fieldErrors.message}
+          </p>
+        )}
+      </div>
+
+      <button
+        type="submit"
+        disabled={submitting}
+        className="rounded-lg bg-[#4E3C51] px-4 py-2 text-sm font-medium text-white hover:bg-[#3A2D3B] transition-colors disabled:opacity-60 outline-none focus-visible:ring-2 focus-visible:ring-[#5E4080] focus-visible:ring-offset-2"
+      >
+        {submitting ? "Sending…" : "Send"}
+      </button>
+
+      {/* Persistent status region: always rendered, never display:none, never
+          conditionally mounted. Only its text content changes. */}
+      <div role="status" className="min-h-9 text-sm font-medium">
+        {status && (
+          <p
+            className={`rounded-lg border px-3 py-2 ${
+              status.kind === "success"
+                ? "border-[#1A7A74] bg-[#1A7A74]/10 text-[#0F5C57]"
+                : "border-red-600 bg-red-50 text-red-700"
+            }`}
+          >
+            <span aria-hidden="true">{status.kind === "success" ? "✔ " : "✖ "}</span>
+            {status.text}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}
+
 // ─── Data export ─────────────────────────────────────────────────────────────
 
 export const accessibleComponents: ComponentEntry[] = [
@@ -2875,6 +3009,80 @@ resetButton.addEventListener('click', () => {
   contentSection.style.display = 'none';
   loadButton.style.display = 'block';
 });`,
+  },
+  {
+    id: "form-status",
+    name: "Form Success & Error Status",
+    description:
+      "A persistent role=\"status\" container is rendered with the form, and success or error messages are injected into it so screen readers announce the result without moving focus.",
+    category: "forms",
+    tags: ["role=status", "aria-invalid", "aria-describedby", "WCAG 3.3.1", "WCAG 4.1.3"],
+    Preview: FormStatusPreview,
+    code: `function ContactForm() {
+  const [email, setEmail] = useState("");
+  const [errors, setErrors] = useState({});
+  const [status, setStatus] = useState(null); // { kind, text } | null
+  const emailRef = useRef(null);
+  const timer = useRef();
+
+  // Clear, then inject on the next tick. Screen readers announce
+  // *changes*, so this makes a repeated identical message announce again.
+  function announce(next) {
+    clearTimeout(timer.current);
+    setStatus(null);
+    timer.current = setTimeout(() => setStatus(next), 100);
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    const next = {};
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      next.email = "Enter a valid email address.";
+    }
+    setErrors(next);
+
+    if (Object.keys(next).length > 0) {
+      announce({ kind: "error", text: "Form not sent. 1 field needs attention." });
+      emailRef.current?.focus(); // WCAG 3.3.1: take the user to the problem
+      return;
+    }
+
+    await sendToServer(email);
+    announce({ kind: "success", text: "Message sent. Thanks for reaching out!" });
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate>
+      <label htmlFor="email">Email</label>
+      <input
+        ref={emailRef}
+        id="email"
+        type="email"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        aria-invalid={!!errors.email}
+        aria-describedby={errors.email ? "email-error" : undefined}
+      />
+      {/* Inline field error: plain text, NOT a live region.
+          It is read when the field receives focus via aria-describedby. */}
+      {errors.email && <p id="email-error">{errors.email}</p>}
+
+      <button type="submit">Send</button>
+
+      {/* Persistent status region. Rendered on first paint and never
+          unmounted, hidden with display:none, or given a changing key.
+          Only its CONTENT is injected. */}
+      <div role="status">
+        {status && (
+          <p className={status.kind}>
+            <span aria-hidden="true">{status.kind === "success" ? "✔ " : "✖ "}</span>
+            {status.text}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}`,
   },
 ];
 
